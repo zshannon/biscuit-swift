@@ -193,4 +193,23 @@ final class MLDSA65Tests: XCTestCase {
             try vector.write(toFile: path, atomically: true, encoding: .utf8)
         }
     }
+
+    func testMalformedMLDSA65KeyThrowsInsteadOfCrashing() throws {
+        XCTAssertThrowsError(try TrustedScope("ml-dsa-65/abc"))
+        XCTAssertThrowsError(try TrustedScope("ed25519/abc"))
+        XCTAssertThrowsError(try TrustedScope("secp256r1/abc"))
+        XCTAssertThrowsError(try TrustedScope(algorithm: .mlDsa65, hexString: "abc"))
+        XCTAssertThrowsError(try TrustedScope(algorithm: .mlDsa65, hexString: "ABCD"))
+        XCTAssertThrowsError(
+            try Biscuit.ThirdPartyKey(algorithm: .mlDsa65, hexString: "zz")
+        )
+        let rootKey = try MLDSA65.PrivateKey()
+        XCTAssertThrowsError(
+            try Biscuit(
+                authorityBlock: "check if approved(\"alice\") trusting ml-dsa-65/abc;",
+                rootKey: rootKey,
+                algorithm: .mlDsa65
+            )
+        )
+    }
 }

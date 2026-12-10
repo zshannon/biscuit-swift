@@ -139,19 +139,19 @@ nonisolated(unsafe) let regexes: [(Regex, (Substring) throws -> Token?)] = [
     (
         /ed25519\/([\da-f]+)/,
         { data in
-            .publicKey(Biscuit.ThirdPartyKey(dataRepresentation: hexDecode(data)!, algorithm: .ed25519))
+            publicKey(algorithm: .ed25519, hex: data)
         }
     ),
     (
         /ml-dsa-65\/([\da-f]+)/,
         { data in
-            .publicKey(Biscuit.ThirdPartyKey(dataRepresentation: hexDecode(data)!, algorithm: .mlDsa65))
+            publicKey(algorithm: .mlDsa65, hex: data)
         }
     ),
     (
         /secp256r1\/([\da-f]+)/,
         { data in
-            .publicKey(Biscuit.ThirdPartyKey(dataRepresentation: hexDecode(data)!, algorithm: .secp256r1))
+            publicKey(algorithm: .secp256r1, hex: data)
         }
     ),
 
@@ -196,6 +196,13 @@ func nameKeywordOrBytes(_ data: Substring) -> Token? {
     return .name(data)
 }
 
+func publicKey(algorithm: Biscuit.SigningAlgorithm, hex: Substring) -> Token? {
+    guard let data = hexDecode(hex) else {
+        return nil
+    }
+    return .publicKey(Biscuit.ThirdPartyKey(dataRepresentation: data, algorithm: algorithm))
+}
+
 func hexDecode(_ string: Substring) -> Data? {
     if string.count % 2 != 0 || string.count == 0 {
         return nil
@@ -208,7 +215,10 @@ func hexDecode(_ string: Substring) -> Data? {
         let char1 = stringBytes[i]
         let char2 = stringBytes[i + 1]
 
-        bytes.append(htoi(char1)! << 4 + htoi(char2)!)
+        guard let high = htoi(char1), let low = htoi(char2) else {
+            return nil
+        }
+        bytes.append(high << 4 + low)
     }
 
     return bytes
