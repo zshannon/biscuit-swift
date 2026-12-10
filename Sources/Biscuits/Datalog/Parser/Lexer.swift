@@ -143,6 +143,12 @@ nonisolated(unsafe) let regexes: [(Regex, (Substring) throws -> Token?)] = [
         }
     ),
     (
+        /ml-dsa-65\/([\da-f]+)/,
+        { data in
+            .publicKey(Biscuit.ThirdPartyKey(dataRepresentation: hexDecode(data)!, algorithm: .mlDsa65))
+        }
+    ),
+    (
         /secp256r1\/([\da-f]+)/,
         { data in
             .publicKey(Biscuit.ThirdPartyKey(dataRepresentation: hexDecode(data)!, algorithm: .secp256r1))

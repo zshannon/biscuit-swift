@@ -26,7 +26,7 @@ extension Biscuit {
         guard case .nextSecret(let lastKey) = self.proof else {
             throw AttenuationError.cannotAttenuateSealedToken
         }
-        let nextKey = InternalPrivateKey(algorithm: algorithm)
+        let nextKey = try InternalPrivateKey(algorithm: algorithm)
         let attenuation = try Block(
             contents: contents,
             nextKey: nextKey.publicKey,

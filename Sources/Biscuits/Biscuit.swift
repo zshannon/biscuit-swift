@@ -84,7 +84,7 @@ public struct Biscuit: Sendable, Hashable {
         algorithm: SigningAlgorithm = .ed25519,
     ) throws {
         var interner = InternmentTable()
-        let nextKey = InternalPrivateKey(algorithm: algorithm)
+        let nextKey = try InternalPrivateKey(algorithm: algorithm)
         self.rootKeyID = rootKeyID
         self.authority = try Block(
             datalog: authorityBlock,
@@ -292,7 +292,7 @@ public struct Biscuit: Sendable, Hashable {
             throw AttenuationError.cannotAttenuateSealedToken
         }
         var interner = self.interner
-        let nextKey = InternalPrivateKey(algorithm: algorithm)
+        let nextKey = try InternalPrivateKey(algorithm: algorithm)
         var attenuations = self.attenuations
         try attenuations.append(
             Block(
@@ -324,7 +324,7 @@ public struct Biscuit: Sendable, Hashable {
         guard case .nextSecret(let lastKey) = self.proof else {
             throw AttenuationError.cannotAttenuateSealedToken
         }
-        let nextKey = InternalPrivateKey(algorithm: algorithm)
+        let nextKey = try InternalPrivateKey(algorithm: algorithm)
         var attenuations = self.attenuations
         try attenuations.append(
             Block(

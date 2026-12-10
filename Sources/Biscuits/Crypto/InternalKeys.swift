@@ -13,12 +13,14 @@ import Foundation
 extension Biscuit {
     enum InternalPrivateKey: Sendable, Hashable {
         case ed25519(Curve25519.Signing.PrivateKey)
+        case mlDsa65(MLDSA65.PrivateKey)
         case secp256r1(P256.Signing.PrivateKey)
 
-        init(algorithm: SigningAlgorithm) {
+        init(algorithm: SigningAlgorithm) throws {
             self =
                 switch algorithm.wrapped {
                 case .ed25519: .ed25519(Curve25519.Signing.PrivateKey())
+                case .mlDsa65: try .mlDsa65(MLDSA65.PrivateKey())
                 case .secp256r1: .secp256r1(P256.Signing.PrivateKey())
                 }
         }
@@ -27,6 +29,7 @@ extension Biscuit {
             self =
                 switch algorithm.wrapped {
                 case .ed25519: try .ed25519(Curve25519.Signing.PrivateKey(rawRepresentation: bytes))
+                case .mlDsa65: try .mlDsa65(MLDSA65.PrivateKey(seedRepresentation: bytes, publicKey: nil))
                 case .secp256r1: try .secp256r1(P256.Signing.PrivateKey(rawRepresentation: bytes))
                 }
         }
@@ -34,6 +37,7 @@ extension Biscuit {
         func signature(for input: Data) throws -> Data {
             switch self {
             case .ed25519(let key): try key.signature(for: input)
+            case .mlDsa65(let key): try key.signature(for: input)
             case .secp256r1(let key): try key.signature(for: input)
             }
         }
@@ -54,6 +58,7 @@ extension Biscuit {
         var algorithm: SigningAlgorithm {
             switch self {
             case .ed25519: .ed25519
+            case .mlDsa65: .mlDsa65
             case .secp256r1: .secp256r1
             }
         }
@@ -61,6 +66,7 @@ extension Biscuit {
         var publicKey: InternalPublicKey {
             switch self {
             case .ed25519(let key): .ed25519(key.publicKey)
+            case .mlDsa65(let key): .mlDsa65(key.publicKey)
             case .secp256r1(let key): .secp256r1(key.publicKey)
             }
         }
@@ -68,6 +74,7 @@ extension Biscuit {
         var dataRepresentation: Data {
             switch self {
             case .ed25519(let key): key.rawRepresentation
+            case .mlDsa65(let key): key.seedRepresentation
             case .secp256r1(let key): key.rawRepresentation
             }
         }
@@ -75,12 +82,14 @@ extension Biscuit {
 
     enum InternalPublicKey: Sendable, Hashable, PublicKey {
         case ed25519(Curve25519.Signing.PublicKey)
+        case mlDsa65(MLDSA65.PublicKey)
         case secp256r1(P256.Signing.PublicKey)
 
         init<Key: PublicKey>(_ key: Key) throws {
             self =
                 switch key.algorithm.wrapped {
                 case .ed25519: try .ed25519(Curve25519.Signing.PublicKey(rawRepresentation: key.dataRepresentation))
+                case .mlDsa65: try .mlDsa65(MLDSA65.PublicKey(rawRepresentation: key.dataRepresentation))
                 case .secp256r1:
                     try .secp256r1(P256.Signing.PublicKey(compressedRepresentation: key.dataRepresentation))
                 }
@@ -90,6 +99,7 @@ extension Biscuit {
             self =
                 switch proto.algorithm {
                 case .ed25519: try .ed25519(Curve25519.Signing.PublicKey(rawRepresentation: proto.key))
+                case .mlDsa65: try .mlDsa65(MLDSA65.PublicKey(rawRepresentation: proto.key))
                 case .secp256R1: try .secp256r1(P256.Signing.PublicKey(compressedRepresentation: proto.key))
                 }
         }
@@ -98,6 +108,7 @@ extension Biscuit {
             self =
                 switch algorithm.wrapped {
                 case .ed25519: try .ed25519(Curve25519.Signing.PublicKey(rawRepresentation: bytes))
+                case .mlDsa65: try .mlDsa65(MLDSA65.PublicKey(rawRepresentation: bytes))
                 case .secp256r1: try .secp256r1(P256.Signing.PublicKey(compressedRepresentation: bytes))
                 }
         }
@@ -114,6 +125,8 @@ extension Biscuit {
         func isValidSignature(_ signature: Data, for input: Data) -> Bool {
             switch self {
             case .ed25519(let key):
+                return key.isValidSignature(signature, for: input)
+            case .mlDsa65(let key):
                 return key.isValidSignature(signature, for: input)
             case .secp256r1(let key):
                 guard let signature = try? P256.Signing.ECDSASignature(derRepresentation: signature)
@@ -139,6 +152,7 @@ extension Biscuit {
         var algorithm: SigningAlgorithm {
             switch self {
             case .ed25519: .ed25519
+            case .mlDsa65: .mlDsa65
             case .secp256r1: .secp256r1
             }
         }
@@ -146,6 +160,7 @@ extension Biscuit {
         var dataRepresentation: Data {
             switch self {
             case .ed25519(let key): key.rawRepresentation
+            case .mlDsa65(let key): key.rawRepresentation
             case .secp256r1(let key): key.compressedRepresentation
             }
         }

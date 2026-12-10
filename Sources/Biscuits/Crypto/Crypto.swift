@@ -39,6 +39,8 @@ extension Biscuit {
 
 extension Curve25519.Signing.PrivateKey: Biscuit.PrivateKey {}
 
+extension MLDSA65.PrivateKey: Biscuit.PrivateKey {}
+
 extension P256.Signing.PrivateKey: Biscuit.PrivateKey {
     public func signature(for input: Data) throws -> Data {
         try self.signature(for: input).derRepresentation
@@ -55,6 +57,11 @@ extension SecureEnclave.P256.Signing.PrivateKey: Biscuit.PrivateKey {
 
 extension Curve25519.Signing.PublicKey: Biscuit.PublicKey {
     public var algorithm: Biscuit.SigningAlgorithm { .ed25519 }
+    public var dataRepresentation: Data { self.rawRepresentation }
+}
+
+extension MLDSA65.PublicKey: Biscuit.PublicKey {
+    public var algorithm: Biscuit.SigningAlgorithm { .mlDsa65 }
     public var dataRepresentation: Data { self.rawRepresentation }
 }
 

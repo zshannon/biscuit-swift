@@ -72,6 +72,11 @@ extension Biscuit {
                 guard key.isValidSignature(signature, for: input) else {
                     throw ValidationError.invalidExternalSignature
                 }
+            case .mlDsa65:
+                let key = try MLDSA65.PublicKey(rawRepresentation: self.dataRepresentation)
+                guard key.isValidSignature(signature, for: input) else {
+                    throw ValidationError.invalidExternalSignature
+                }
             case .secp256r1:
                 let key = try P256.Signing.PublicKey(compressedRepresentation: self.dataRepresentation)
                 guard key.isValidSignature(signature, for: input) else {
