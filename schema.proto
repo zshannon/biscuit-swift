@@ -29,6 +29,7 @@ message PublicKey {
     Ed25519 = 0;
     SECP256R1 = 1;
     SECP384R1 = 2;
+    ML_DSA_65 = 3;
   }
 
   required bytes key = 2;

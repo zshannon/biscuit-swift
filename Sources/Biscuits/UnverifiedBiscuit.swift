@@ -236,7 +236,7 @@ public struct UnverifiedBiscuit: Sendable, Hashable {
             throw Biscuit.AttenuationError.cannotAttenuateSealedToken
         }
         var interner = self.interner
-        let nextKey = Biscuit.InternalPrivateKey(algorithm: algorithm)
+        let nextKey = try Biscuit.InternalPrivateKey(algorithm: algorithm)
         var attenuations = self.attenuations
         try attenuations.append(
             Biscuit.Block(
@@ -269,7 +269,7 @@ public struct UnverifiedBiscuit: Sendable, Hashable {
         guard case .nextSecret(let lastKey) = self.proof else {
             throw Biscuit.AttenuationError.cannotAttenuateSealedToken
         }
-        let nextKey = Biscuit.InternalPrivateKey(algorithm: algorithm)
+        let nextKey = try Biscuit.InternalPrivateKey(algorithm: algorithm)
         var attenuations = self.attenuations
         try attenuations.append(
             Biscuit.Block(
@@ -340,7 +340,7 @@ public struct UnverifiedBiscuit: Sendable, Hashable {
         guard case .nextSecret(let lastKey) = self.proof else {
             throw Biscuit.AttenuationError.cannotAttenuateSealedToken
         }
-        let nextKey = Biscuit.InternalPrivateKey(algorithm: algorithm)
+        let nextKey = try Biscuit.InternalPrivateKey(algorithm: algorithm)
         let attenuation = try Biscuit.Block(
             contents: contents,
             nextKey: nextKey.publicKey,
