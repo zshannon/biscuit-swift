@@ -87,6 +87,54 @@ final class MLDSA65Tests: XCTestCase {
     }
     #endif
 
+    func testSignatureInputsEncodeMLDSA65AsAlgorithmThree() throws {
+        let mlDsaKey = try Biscuit.InternalPublicKey(MLDSA65.PrivateKey().publicKey)
+        let p384Key = try Biscuit.InternalPublicKey(P384.Signing.PrivateKey().publicKey)
+        let payload = Data([0xAA, 0xBB])
+
+        let v1MLDSA = SignatureV1.blockSignatureInput(
+            payload: payload,
+            nextKey: mlDsaKey,
+            prevSig: nil,
+            externalSig: nil
+        )
+        let v1P384 = SignatureV1.blockSignatureInput(
+            payload: payload,
+            nextKey: p384Key,
+            prevSig: nil,
+            externalSig: nil
+        )
+        let v1Prefix = Data("\0BLOCK\0\0VERSION\0\u{1}\0\0\0\0PAYLOAD\0".utf8) + payload
+        XCTAssertEqual(
+            v1MLDSA,
+            v1Prefix + Data("\0ALGORITHM\0\u{3}\0\0\0\0NEXTKEY\0".utf8) + mlDsaKey.dataRepresentation
+        )
+        XCTAssertEqual(
+            v1P384,
+            v1Prefix + Data("\0ALGORITHM\0\u{2}\0\0\0\0NEXTKEY\0".utf8) + p384Key.dataRepresentation
+        )
+
+        let rootKey = Curve25519.Signing.PrivateKey()
+        let mlDsaToken = try Biscuit(rootKey: rootKey, algorithm: .mlDsa65) {
+            Fact("user", "alice")
+        }
+        let p384Token = try Biscuit(rootKey: rootKey, algorithm: .secp384r1) {
+            Fact("user", "alice")
+        }
+        let mlDsaBlock = mlDsaToken.authority
+        let p384Block = p384Token.authority
+        XCTAssertEqual(mlDsaBlock.nextKey.algorithm, .mlDsa65)
+        XCTAssertEqual(p384Block.nextKey.algorithm, .secp384r1)
+        XCTAssertEqual(
+            SignatureV0.blockSignatureInput(block: mlDsaBlock),
+            mlDsaBlock.serializedDatalog + Data([3, 0, 0, 0]) + mlDsaBlock.nextKey.dataRepresentation
+        )
+        XCTAssertEqual(
+            SignatureV0.blockSignatureInput(block: p384Block),
+            p384Block.serializedDatalog + Data([2, 0, 0, 0]) + p384Block.nextKey.dataRepresentation
+        )
+    }
+
     func testRejectsWrongRootKeyOrTamperedMLDSA65Token() throws {
         let rootKey = try MLDSA65.PrivateKey()
         let wrongRootKey = try MLDSA65.PrivateKey()

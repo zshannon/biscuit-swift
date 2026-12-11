@@ -19,7 +19,7 @@ struct SignatureV1 {
     fileprivate static let version1: Data = Data("\0VERSION\0\u{1}\0\0\0".utf8)
 
     fileprivate static let ed25519: Data = Data("\0ALGORITHM\0\0\0\0\0".utf8)
-    fileprivate static let mlDsa65: Data = Data("\0ALGORITHM\0\u{2}\0\0\0".utf8)
+    fileprivate static let mlDsa65: Data = Data("\0ALGORITHM\0\u{3}\0\0\0".utf8)
     fileprivate static let secp256r1: Data = Data("\0ALGORITHM\0\u{1}\0\0\0".utf8)
     fileprivate static let secp384r1: Data = Data("\0ALGORITHM\0\u{2}\0\0\0".utf8)
 
@@ -98,7 +98,7 @@ struct SignatureV0 {
     fileprivate static func algorithm(for algorithm: Biscuit.SigningAlgorithm) -> Data {
         switch algorithm.wrapped {
         case .ed25519: Data([0, 0, 0, 0])
-        case .mlDsa65: Data([2, 0, 0, 0])
+        case .mlDsa65: Data([3, 0, 0, 0])
         case .secp256r1: Data([1, 0, 0, 0])
         case .secp384r1: Data([2, 0, 0, 0])
         }
