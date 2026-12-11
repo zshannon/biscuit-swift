@@ -84,7 +84,7 @@ jobs:
           curl -fsSL -o dash-licenses.jar \
             https://clementd-files.cellar-c2.services.clever-cloud.com/org.eclipse.dash.licenses-$DASH_VERSION.jar
       - name: Verify the Eclipse Dash license tool
-        run: echo "$DASH_SHA256  dash-licenses.jar" | sha256sum -c
+        run: echo "$DASH_SHA256  dash-licenses.jar" | shasum -a 256 -c
       - name: Check dependency licenses
         # the tool exits with the number of dependencies that are not approved
         shell: bash
