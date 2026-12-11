@@ -11,10 +11,50 @@ public struct TrustedScope: Equatable, Sendable, Hashable, CustomStringConvertib
     }
     let wrapped: Wrapped
 
+    /// The kind of a TrustedScope
+    public struct Kind: Sendable, Hashable, CustomStringConvertible {
+        enum Wrapped: Hashable {
+            case authority
+            case previous
+            case publicKey(Biscuit.SigningAlgorithm)
+        }
+        let wrapped: Wrapped
+
+        init(wrapped: Wrapped) {
+            self.wrapped = wrapped
+        }
+
+        /// The kind of a scope trusting the authority block
+        public static var authority: Kind { Kind(wrapped: .authority) }
+        /// The kind of a scope trusting the previous blocks
+        public static var previous: Kind { Kind(wrapped: .previous) }
+        /// The kind of a scope trusting any public key which uses the given algorithm
+        public static func publicKey(_ algorithm: Biscuit.SigningAlgorithm) -> Kind {
+            Kind(wrapped: .publicKey(algorithm))
+        }
+
+        public var description: String {
+            switch self.wrapped {
+            case .authority: "authority"
+            case .previous: "previous"
+            case .publicKey(let algorithm): "\(algorithm) public key"
+            }
+        }
+    }
+
+    var kind: Kind {
+        switch self.wrapped {
+        case .authority: .authority
+        case .previous: .previous
+        case .publicKey(let key): .publicKey(key.algorithm)
+        }
+    }
+
     init(_ wrapped: Wrapped) {
         self.wrapped = wrapped
     }
 
+    #if DatalogParser
     /// Construct a TrustedScope by parsing a String of Datalog
     /// - Parameters:
     ///   - datalog: the datalog that will be parsed
@@ -23,6 +63,7 @@ public struct TrustedScope: Equatable, Sendable, Hashable, CustomStringConvertib
         var parser = Parser(datalog)
         self = try parser.parseScope()
     }
+    #endif
 
     /// Construct a TrustedScope from an algorithm and its hex-encoded representation
     /// Throws: Throws a ValidationError if hexString is not a valid hex-encoded string
@@ -30,7 +71,11 @@ public struct TrustedScope: Equatable, Sendable, Hashable, CustomStringConvertib
         self.wrapped = try .publicKey(Biscuit.ThirdPartyKey(algorithm: algorithm, hexString: hexString))
     }
 
-    init(proto: Biscuit_Format_Schema_Scope, interner: InternmentTable) throws {
+    init(
+        proto: Biscuit_Format_Schema_Scope,
+        interner: InternmentTable,
+        limits: Biscuit.DeserializationLimits.PerBlock
+    ) throws {
         self.wrapped =
             switch proto.content {
             case .scopeType(.authority): .authority
@@ -38,6 +83,11 @@ public struct TrustedScope: Equatable, Sendable, Hashable, CustomStringConvertib
             case .publicKey(let key): try .publicKey(interner.lookupPublicKey(key))
             case .none: throw Biscuit.ValidationError.missingScope
             }
+        if let allowedScopes = limits.allowedTrustedScopes {
+            guard allowedScopes.contains(self.kind) else {
+                throw Biscuit.DeserializationLimitError.trustedScopeNotAllowed
+            }
+        }
     }
 
     static func publicKey<Key: Biscuit.PublicKey>(_ key: Key) -> TrustedScope {
@@ -104,10 +154,12 @@ public struct Trusting {
         self.trusted = trusted
     }
 
+    #if DatalogParser
     /// Construct a Trusting statement by parsing a String as Datalog
     /// - Parameter datalog: the Datalog of this Trusting statement
     public init(_ datalog: String) throws {
         let parser = try Parser.forTrusting(using: datalog)
         self.trusted = parser.origins
     }
+    #endif
 }

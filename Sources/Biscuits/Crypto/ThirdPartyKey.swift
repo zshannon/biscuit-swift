@@ -82,6 +82,11 @@ extension Biscuit {
                 guard key.isValidSignature(signature, for: input) else {
                     throw ValidationError.invalidExternalSignature
                 }
+            case .secp384r1:
+                let key = try P384.Signing.PublicKey(compressedRepresentation: self.dataRepresentation)
+                guard key.isValidSignature(signature, for: input) else {
+                    throw ValidationError.invalidExternalSignature
+                }
             }
         }
     }

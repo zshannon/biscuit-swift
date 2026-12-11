@@ -15,7 +15,7 @@ public struct Value: ValueConvertible, TermConvertible, ExpressionConvertible, S
     enum Wrapped: Hashable {
         case integer(Int64)
         case string(String)
-        case date(Date)
+        case date(UInt64)
         case bytes(Data)
         case bool(Bool)
         case set(Set<Value>)
@@ -24,6 +24,64 @@ public struct Value: ValueConvertible, TermConvertible, ExpressionConvertible, S
         case map([MapKey: Value])
     }
     var wrapped: Wrapped
+
+    /// The kind of a Value
+    public struct Kind: Sendable, Hashable, CustomStringConvertible {
+        enum Wrapped: Hashable { case integer, string, date, bytes, bool, set, null, array, map }
+        let wrapped: Wrapped
+
+        init?(content: Biscuit_Format_Schema_Term.OneOf_Content?) {
+            switch content {
+            case .integer: self.wrapped = .integer
+            case .string: self.wrapped = .string
+            case .date: self.wrapped = .date
+            case .bytes: self.wrapped = .bytes
+            case .bool: self.wrapped = .bool
+            case .set: self.wrapped = .set
+            case .null: self.wrapped = .null
+            case .array: self.wrapped = .array
+            case .map: self.wrapped = .map
+            case .variable, .none: return nil
+            }
+        }
+
+        init(wrapped: Wrapped) {
+            self.wrapped = wrapped
+        }
+
+        /// The kind of an integer Value
+        public static var integer: Kind { Kind(wrapped: .integer) }
+        /// The kind of a string Value
+        public static var string: Kind { Kind(wrapped: .string) }
+        /// The kind of a date Value
+        public static var date: Kind { Kind(wrapped: .date) }
+        /// The kind of a bytes Value
+        public static var bytes: Kind { Kind(wrapped: .bytes) }
+        /// The kind of a boolean Value
+        public static var bool: Kind { Kind(wrapped: .bool) }
+        /// The kind of a set Value
+        public static var set: Kind { Kind(wrapped: .set) }
+        /// The kind of a null Value
+        public static var null: Kind { Kind(wrapped: .null) }
+        /// The kind of an array Value
+        public static var array: Kind { Kind(wrapped: .array) }
+        /// The kind of a map Value
+        public static var map: Kind { Kind(wrapped: .map) }
+
+        public var description: String {
+            switch self.wrapped {
+            case .integer: "integer"
+            case .string: "string"
+            case .date: "date"
+            case .bytes: "bytes"
+            case .bool: "bool"
+            case .set: "set"
+            case .null: "null"
+            case .array: "array"
+            case .map: "map"
+            }
+        }
+    }
 
     /// An integer Value
     public init(_ integer: Int) {
@@ -37,7 +95,7 @@ public struct Value: ValueConvertible, TermConvertible, ExpressionConvertible, S
 
     /// A date Value
     public init(_ date: Date) {
-        self.wrapped = .date(date)
+        self.wrapped = .date(UInt64(date.timeIntervalSince1970))
     }
 
     /// A byte array Value
@@ -181,45 +239,74 @@ public struct Value: ValueConvertible, TermConvertible, ExpressionConvertible, S
         self.wrapped = wrapped
     }
 
-    init(proto: Biscuit_Format_Schema_Term, interner: InternmentTable) throws {
-        self.wrapped =
-            switch proto.content {
-            case .integer(let i): .integer(i)
-            case .string(let s): try .string(interner.lookupSymbol(s))
-            case .date(let d): .date(Date(timeIntervalSince1970: TimeInterval(d)))
-            case .bytes(let b): .bytes(b)
-            case .bool(let b): .bool(b)
-            case .set(let terms):
-                try .set(
-                    Set(
-                        terms.set.map {
-                            let value = try Value(proto: $0, interner: interner)
-                            if case .set = value.wrapped {
-                                throw Biscuit.ValidationError.setInSet
-                            }
-                            return value
-                        }
-                    )
-                )
-            case .array(let terms): try .array(terms.array.map { try Value(proto: $0, interner: interner) })
-            case .map(let terms):
-                try .map(
-                    Dictionary(
-                        terms.entries.map {
-                            let key = try MapKey(proto: $0.key, interner: interner)
-                            let val = try Value(proto: $0.value, interner: interner)
-                            return (key, val)
-                        },
-                        uniquingKeysWith: { v1, v2 in
-                            guard v1 == v2 else { throw Biscuit.ValidationError.duplicateMapKey }
-                            return v1
-                        }
-                    )
-                )
-            case .null: .null
-            case .variable: throw Biscuit.ValidationError.variableInFact
-            case .none: throw Biscuit.ValidationError.missingTerm
+    init(
+        proto: Biscuit_Format_Schema_Term,
+        interner: InternmentTable,
+        limits: Biscuit.DeserializationLimits.PerBlock
+    ) throws {
+        if let allowedKinds = limits.allowedTermTypes, let kind = Kind(content: proto.content) {
+            guard allowedKinds.contains(kind) else {
+                throw Biscuit.DeserializationLimitError.termTypeNotAllowed
             }
+        }
+        switch proto.content {
+        case .integer(let i): self.wrapped = .integer(i)
+        case .string(let s):
+            let string = try interner.lookupSymbol(s)
+            guard string.utf8.count <= limits.maximumStringLength else {
+                throw Biscuit.DeserializationLimitError.stringTooLong
+            }
+            self.wrapped = .string(string)
+        case .date(let d): self.wrapped = .date(d)
+        case .bytes(let b):
+            guard b.count <= limits.maximumBytesLength else {
+                throw Biscuit.DeserializationLimitError.bytesTooLong
+            }
+            self.wrapped = .bytes(b)
+        case .bool(let b): self.wrapped = .bool(b)
+        case .set(let terms):
+            guard terms.set.count <= limits.maximumSetLength else {
+                throw Biscuit.DeserializationLimitError.setTooLong
+            }
+            self.wrapped = try .set(
+                Set(
+                    terms.set.map {
+                        let value = try Value(proto: $0, interner: interner, limits: limits)
+                        if case .set = value.wrapped {
+                            throw Biscuit.ValidationError.setInSet
+                        }
+                        return value
+                    }
+                )
+            )
+        case .array(let terms):
+            guard terms.array.count <= limits.maximumArrayLength else {
+                throw Biscuit.DeserializationLimitError.arrayTooLong
+            }
+            self.wrapped = try .array(
+                terms.array.map { try Value(proto: $0, interner: interner, limits: limits) }
+            )
+        case .map(let terms):
+            guard terms.entries.count <= limits.maximumMapLength else {
+                throw Biscuit.DeserializationLimitError.mapTooLong
+            }
+            self.wrapped = try .map(
+                Dictionary(
+                    terms.entries.map {
+                        let key = try MapKey(proto: $0.key, interner: interner, limits: limits)
+                        let val = try Value(proto: $0.value, interner: interner, limits: limits)
+                        return (key, val)
+                    },
+                    uniquingKeysWith: { v1, v2 in
+                        guard v1 == v2 else { throw Biscuit.ValidationError.duplicateMapKey }
+                        return v1
+                    }
+                )
+            )
+        case .null: self.wrapped = .null
+        case .variable: throw Biscuit.ValidationError.variableInFact
+        case .none: throw Biscuit.ValidationError.missingTerm
+        }
     }
 
     /// A negation expression
@@ -388,7 +475,7 @@ public struct Value: ValueConvertible, TermConvertible, ExpressionConvertible, S
         case .integer(let i): proto.integer = Int64(i)
         case .string(let string):
             proto.string = UInt64(interner.intern(string, &locals))
-        case .date(let d): proto.date = UInt64(d.timeIntervalSince1970)
+        case .date(let d): proto.date = d
         case .bytes(let b): proto.bytes = b
         case .bool(let b): proto.bool = b
         case .set(let set):
@@ -633,20 +720,22 @@ public struct Value: ValueConvertible, TermConvertible, ExpressionConvertible, S
         }
     }
 
-    func opAny(_ f: Closure, _ vars: [String: Value]) throws -> Value {
+    func opAny(_ f: Closure, _ vars: [String: Value], _ steps: inout StepCounter) throws -> Value {
         switch self.wrapped {
-        case .set(let x): return try x.contains { try f.evaluate($0, vars) == true.value }.value
-        case .array(let x): return try x.contains { try f.evaluate($0, vars) == true.value }.value
-        case .map(let x): return try x.contains { try f.evaluate(Value.array($0, $1), vars) == true.value }.value
+        case .set(let x): return try x.contains { try f.evaluate($0, vars, &steps) == true.value }.value
+        case .array(let x): return try x.contains { try f.evaluate($0, vars, &steps) == true.value }.value
+        case .map(let x):
+            return try x.contains { try f.evaluate(Value.array($0, $1), vars, &steps) == true.value }.value
         default: throw Biscuit.EvaluationError.typeError
         }
     }
 
-    func opAll(_ f: Closure, _ vars: [String: Value]) throws -> Value {
+    func opAll(_ f: Closure, _ vars: [String: Value], _ steps: inout StepCounter) throws -> Value {
         switch self.wrapped {
-        case .set(let x): return try x.allSatisfy { try f.evaluate($0, vars) == true.value }.value
-        case .array(let x): return try x.allSatisfy { try f.evaluate($0, vars) == true.value }.value
-        case .map(let x): return try x.allSatisfy { try f.evaluate(Value.array($0, $1), vars) == true.value }.value
+        case .set(let x): return try x.allSatisfy { try f.evaluate($0, vars, &steps) == true.value }.value
+        case .array(let x): return try x.allSatisfy { try f.evaluate($0, vars, &steps) == true.value }.value
+        case .map(let x):
+            return try x.allSatisfy { try f.evaluate(Value.array($0, $1), vars, &steps) == true.value }.value
         default: throw Biscuit.EvaluationError.typeError
         }
     }
@@ -665,24 +754,24 @@ public struct Value: ValueConvertible, TermConvertible, ExpressionConvertible, S
         return Value(x || y)
     }
 
-    func opLazyAnd(_ f: Closure, _ vars: [String: Value]) throws -> Value {
+    func opLazyAnd(_ f: Closure, _ vars: [String: Value], _ steps: inout StepCounter) throws -> Value {
         guard case .bool(let x) = self.wrapped else {
             throw Biscuit.EvaluationError.typeError
         }
         guard x else { return false.value }
-        let value = try f.evaluate(vars)
+        let value = try f.evaluate(vars, &steps)
         guard case .bool = value.wrapped else {
             throw Biscuit.EvaluationError.typeError
         }
         return value
     }
 
-    func opLazyOr(_ f: Closure, _ vars: [String: Value]) throws -> Value {
+    func opLazyOr(_ f: Closure, _ vars: [String: Value], _ steps: inout StepCounter) throws -> Value {
         guard case .bool(let x) = self.wrapped else {
             throw Biscuit.EvaluationError.typeError
         }
         guard !x else { return true.value }
-        let value = try f.evaluate(vars)
+        let value = try f.evaluate(vars, &steps)
         guard case .bool = value.wrapped else {
             throw Biscuit.EvaluationError.typeError
         }

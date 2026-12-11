@@ -44,6 +44,7 @@ final class MLDSA65Tests: XCTestCase {
         )
     }
 
+    #if DatalogParser
     func testThirdPartyRequestAndDatalogTrustingMLDSA65() throws {
         let hostKey = try MLDSA65.PrivateKey()
         let approverKey = try MLDSA65.PrivateKey()
@@ -84,6 +85,7 @@ final class MLDSA65Tests: XCTestCase {
             }
         }
     }
+    #endif
 
     func testRejectsWrongRootKeyOrTamperedMLDSA65Token() throws {
         let rootKey = try MLDSA65.PrivateKey()
@@ -126,6 +128,7 @@ final class MLDSA65Tests: XCTestCase {
         }
     }
 
+    #if DatalogParser
     func testThirdPartyKeyHexRoundTripMLDSA65() throws {
         let key = try MLDSA65.PrivateKey().publicKey
         let thirdPartyKey = Biscuit.ThirdPartyKey(key: key)
@@ -199,7 +202,7 @@ final class MLDSA65Tests: XCTestCase {
         XCTAssertThrowsError(try TrustedScope("ed25519/abc"))
         XCTAssertThrowsError(try TrustedScope("secp256r1/abc"))
         XCTAssertThrowsError(try TrustedScope(algorithm: .mlDsa65, hexString: "abc"))
-        XCTAssertThrowsError(try TrustedScope(algorithm: .mlDsa65, hexString: "ABCD"))
+        XCTAssertThrowsError(try TrustedScope(algorithm: .mlDsa65, hexString: "ABCG"))
         XCTAssertThrowsError(
             try Biscuit.ThirdPartyKey(algorithm: .mlDsa65, hexString: "zz")
         )
@@ -212,4 +215,5 @@ final class MLDSA65Tests: XCTestCase {
             )
         )
     }
+    #endif
 }

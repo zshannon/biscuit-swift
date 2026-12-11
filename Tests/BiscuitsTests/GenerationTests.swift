@@ -92,6 +92,7 @@ final class GenerationTests: XCTestCase {
         }
     }
 
+    #if DatalogParser
     func testUnverifiedBasicToken() throws {
         let biscuit = try Biscuit(
             authorityBlock: """
@@ -146,6 +147,7 @@ final class GenerationTests: XCTestCase {
         )
         try compareBiscuit(biscuit, with: "test001_basic")
     }
+    #endif
 
     func testBasicTokenDSL() throws {
         var biscuit = try Biscuit(rootKey: self.rootPrivateKey) {
@@ -179,6 +181,23 @@ final class GenerationTests: XCTestCase {
         try compareBiscuit(biscuit, with: "test001_basic")
     }
 
+    func testBasicTokenP384() throws {
+        var biscuit = try Biscuit(rootKey: self.rootPrivateKey, algorithm: .secp384r1) {
+            Fact("right", "file1", "read")
+            Fact("right", "file2", "read")
+            Fact("right", "file1", "write")
+        }
+        biscuit = try biscuit.attenuated(algorithm: .secp384r1) {
+            Check.checkIf {
+                Predicate("resource", Term(variable: "0"))
+                Predicate("operation", "read")
+                Predicate("right", Term(variable: "0"), "read")
+            }
+        }
+        try compareBiscuit(biscuit, with: "test001_basic")
+    }
+
+    #if DatalogParser
     func testScopedRules() throws {
         var biscuit = try Biscuit(
             authorityBlock: """
@@ -200,6 +219,7 @@ final class GenerationTests: XCTestCase {
         )
         try compareBiscuit(biscuit, with: "test007_scoped_rules")
     }
+    #endif
 
     func testScopedRulesDSL() throws {
         var biscuit = try Biscuit(rootKey: self.rootPrivateKey) {
@@ -224,6 +244,7 @@ final class GenerationTests: XCTestCase {
         try compareBiscuit(biscuit, with: "test007_scoped_rules")
     }
 
+    #if DatalogParser
     func testScopedChecks() throws {
         var biscuit = try Biscuit(
             authorityBlock: """
@@ -243,6 +264,7 @@ final class GenerationTests: XCTestCase {
         )
         try compareBiscuit(biscuit, with: "test008_scoped_checks")
     }
+    #endif
 
     func testScopedChecksDSL() throws {
         var biscuit = try Biscuit(rootKey: self.rootPrivateKey) {
@@ -261,6 +283,7 @@ final class GenerationTests: XCTestCase {
         try compareBiscuit(biscuit, with: "test008_scoped_checks")
     }
 
+    #if DatalogParser
     func testExpiredToken() throws {
         var biscuit = try Biscuit(
             authorityBlock: "",
@@ -274,6 +297,7 @@ final class GenerationTests: XCTestCase {
         )
         try compareBiscuit(biscuit, with: "test009_expired_token")
     }
+    #endif
 
     func testExpiredTokenDSL() throws {
         let date = ISO8601DateFormatter().date(from: "2018-12-20T00:00:00Z")!
@@ -288,6 +312,7 @@ final class GenerationTests: XCTestCase {
         try compareBiscuit(biscuit, with: "test009_expired_token")
     }
 
+    #if DatalogParser
     func testRegexConstraint() throws {
         let biscuit = try Biscuit(
             authorityBlock: """
@@ -297,6 +322,7 @@ final class GenerationTests: XCTestCase {
         )
         try compareBiscuit(biscuit, with: "test014_regex_constraint")
     }
+    #endif
 
     func testRegexConstraintDSL() throws {
         let biscuit = try Biscuit(rootKey: self.rootPrivateKey) {
@@ -308,6 +334,7 @@ final class GenerationTests: XCTestCase {
         try compareBiscuit(biscuit, with: "test014_regex_constraint")
     }
 
+    #if DatalogParser
     func testExpressions() throws {
         let biscuit = try Biscuit(
             authorityBlock: """
@@ -355,6 +382,7 @@ final class GenerationTests: XCTestCase {
         )
         try compareBiscuit(biscuit, with: "test017_expressions")
     }
+    #endif
 
     func testExpressionsDSL() throws {
         let date2019 = ISO8601DateFormatter().date(from: "2019-12-04T09:46:41Z")!
@@ -425,6 +453,7 @@ final class GenerationTests: XCTestCase {
         try compareBiscuit(biscuit, with: "test017_expressions")
     }
 
+    #if DatalogParser
     func testParsing() throws {
         let biscuit = try Biscuit(
             authorityBlock: """
@@ -510,6 +539,26 @@ final class GenerationTests: XCTestCase {
         try compareBiscuit(biscuit, with: "test024_third_party")
     }
 
+    func testThirdPartyP384() throws {
+        var biscuit = try Biscuit(
+            authorityBlock: """
+                    right("read");
+                    check if group("admin") trusting ed25519/acdd6d5b53bfee478bf689f8e012fe7988bf755e3d7c5152947abc149bc20189;
+                """,
+            rootKey: self.rootPrivateKey,
+            algorithm: .secp384r1
+        )
+        biscuit = try biscuit.attenuated(
+            using: """
+                    group("admin");
+                    check if right("read");
+                """,
+            thirdPartyKey: P384.Signing.PrivateKey(),
+            algorithm: .secp384r1
+        )
+        try compareBiscuit(biscuit, with: "test024_third_party")
+    }
+
     func testCheckAll() throws {
         let biscuit = try Biscuit(
             authorityBlock: """
@@ -520,6 +569,7 @@ final class GenerationTests: XCTestCase {
         )
         try compareBiscuit(biscuit, with: "test025_check_all")
     }
+    #endif
 
     func testCheckAllDSL() throws {
         let biscuit = try Biscuit(rootKey: self.rootPrivateKey) {
@@ -533,6 +583,7 @@ final class GenerationTests: XCTestCase {
         try compareBiscuit(biscuit, with: "test025_check_all")
     }
 
+    #if DatalogParser
     func testPublicKeysInterning() throws {
         var biscuit = try Biscuit(
             authorityBlock: """
@@ -575,6 +626,7 @@ final class GenerationTests: XCTestCase {
         )
         try compareBiscuit(biscuit, with: "test026_public_keys_interning")
     }
+    #endif
 
     func testPublicKeysInterningDSL() throws {
         let key1 = try Curve25519.Signing.PublicKey(
@@ -639,6 +691,7 @@ final class GenerationTests: XCTestCase {
         try compareBiscuit(biscuit, with: "test026_public_keys_interning")
     }
 
+    #if DatalogParser
     func testIntegerWraparound() throws {
         let biscuit = try Biscuit(
             authorityBlock: """
@@ -673,6 +726,7 @@ final class GenerationTests: XCTestCase {
         )
         try compareBiscuit(biscuit, with: "test029_reject_if")
     }
+    #endif
 
     func testRejectIfDSL() throws {
         let biscuit = try Biscuit(rootKey: self.rootPrivateKey) {
@@ -684,6 +738,7 @@ final class GenerationTests: XCTestCase {
         try compareBiscuit(biscuit, with: "test029_reject_if")
     }
 
+    #if DatalogParser
     func testNull() throws {
         let biscuit = try Biscuit(
             authorityBlock: """
@@ -694,6 +749,7 @@ final class GenerationTests: XCTestCase {
         )
         try compareBiscuit(biscuit, with: "test030_null")
     }
+    #endif
 
     func testNullDSL() throws {
         let biscuit = try Biscuit(rootKey: self.rootPrivateKey) {
@@ -709,6 +765,7 @@ final class GenerationTests: XCTestCase {
         try compareBiscuit(biscuit, with: "test030_null")
     }
 
+    #if DatalogParser
     func testLazinessClosures() throws {
         let biscuit = try Biscuit(
             authorityBlock: """
@@ -727,6 +784,7 @@ final class GenerationTests: XCTestCase {
         )
         try compareBiscuit(biscuit, with: "test032_laziness_closures")
     }
+    #endif
 
     func testLazinessClosuresDSL() throws {
         let biscuit = try Biscuit(rootKey: self.rootPrivateKey) {
@@ -766,6 +824,7 @@ final class GenerationTests: XCTestCase {
         try compareBiscuit(biscuit, with: "test032_laziness_closures")
     }
 
+    #if DatalogParser
     func testTypeOf() throws {
         let biscuit = try Biscuit(
             authorityBlock: """
@@ -847,6 +906,7 @@ final class GenerationTests: XCTestCase {
         )
         try compareBiscuit(biscuit, with: "test038_try_op")
     }
+    #endif
 
     func testTryOrDSL() throws {
         let biscuit = try Biscuit(rootKey: self.rootPrivateKey) {

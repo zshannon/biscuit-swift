@@ -6,7 +6,7 @@ extension Biscuit {
     /// A signing algorithm supported by biscuits
     public struct SigningAlgorithm: Sendable, Hashable, CustomStringConvertible, CustomDebugStringConvertible {
         internal enum Wrapped: Hashable {
-            case ed25519, mlDsa65, secp256r1
+            case ed25519, mlDsa65, secp256r1, secp384r1
         }
 
         internal let wrapped: Wrapped
@@ -21,6 +21,7 @@ extension Biscuit {
                 case .ed25519: .ed25519
                 case .mlDsa65: .mlDsa65
                 case .secp256R1: .secp256r1
+                case .secp384R1: .secp384r1
                 }
         }
 
@@ -30,12 +31,15 @@ extension Biscuit {
         public static var mlDsa65: SigningAlgorithm { SigningAlgorithm(.mlDsa65) }
         /// The ECDSA P256 signing algorithm
         public static var secp256r1: SigningAlgorithm { SigningAlgorithm(.secp256r1) }
+        /// The ECDSA P384 signing algorithm
+        public static var secp384r1: SigningAlgorithm { SigningAlgorithm(.secp384r1) }
 
         public var description: String {
             switch self.wrapped {
             case .ed25519: "ed25519"
             case .mlDsa65: "ml-dsa-65"
             case .secp256r1: "secp256r1"
+            case .secp384r1: "secp384r1"
             }
         }
 
@@ -48,6 +52,7 @@ extension Biscuit {
             case .ed25519: .ed25519
             case .mlDsa65: .mlDsa65
             case .secp256r1: .secp256R1
+            case .secp384r1: .secp384R1
             }
         }
     }

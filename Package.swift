@@ -16,6 +16,13 @@ let package = Package(
     products: [
         .library(name: "Biscuits", targets: ["Biscuits"]),
     ],
+    traits: [
+        .trait(
+            name: "DatalogParser",
+            description: "Support constructing Datalog by parsing Strings"
+        ),
+        .default(enabledTraits: ["DatalogParser"]),
+    ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-crypto.git", "4.2.0" ..< "6.0.0"),
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.38.1"),

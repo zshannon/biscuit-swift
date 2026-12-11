@@ -44,6 +44,7 @@ public struct Biscuit: Sendable, Hashable {
         )
     }
 
+    #if DatalogParser
     /// Creates a new Biscuit.
     ///
     /// - Parameters:
@@ -68,6 +69,7 @@ public struct Biscuit: Sendable, Hashable {
             algorithm: algorithm,
         )
     }
+    #endif
 
     /// Creates a new Biscuit.
     ///
@@ -103,10 +105,15 @@ public struct Biscuit: Sendable, Hashable {
     /// - Parameters:
     ///   - serializedData: the serialized representation of the Biscuit
     ///   - rootKey: the key that is expected to have signed this Biscuit
+    ///   - limits: limits on the features and sizes this Biscuit may contain
     /// - Throws: Validation may throw a protobuf error or a `ValidationError` if the
     /// serializedData is not in the proper format or signatures are not valid
-    public init<Key: PublicKey>(serializedData: Data, rootKey: Key) throws {
-        try self.init(serializedData: serializedData, getRootKey: { _ in rootKey })
+    public init<Key: PublicKey>(
+        serializedData: Data,
+        rootKey: Key,
+        limitedBy limits: DeserializationLimits = .allowEverything
+    ) throws {
+        try self.init(serializedData: serializedData, getRootKey: { _ in rootKey }, limitedBy: limits)
     }
 
     /// Deserializes a Biscuit from its serialized representation, using a RootKeyID in the Biscuit
@@ -116,15 +123,38 @@ public struct Biscuit: Sendable, Hashable {
     ///   - serializedData: the serialized representation of the Biscuit
     ///   - getRootKey: returns the key that is expected to have signed this Biscuit; if the
     ///   Biscuit contains a RootKeyID, that is passed as a parameter
+    ///   - limits: limits on the features and sizes this Biscuit may contain
     /// - Throws: Validation may throw a protobuf error or a `ValidationError` if the
     /// serializedData is not in the proper format or signatures are not valid
-    public init<Key: PublicKey>(serializedData: Data, getRootKey: (RootKeyID?) -> Key?) throws {
+    public init<Key: PublicKey>(
+        serializedData: Data,
+        getRootKey: (RootKeyID?) -> Key?,
+        limitedBy limits: DeserializationLimits = .allowEverything
+    ) throws {
+        guard serializedData.count <= limits.maximumTokenSize else {
+            throw DeserializationLimitError.tokenTooLarge
+        }
         let proto = try Biscuit_Format_Schema_Biscuit(serializedBytes: serializedData)
         guard proto.hasAuthority else {
             throw ValidationError.missingAuthority
         }
+        // The authority block counts towards the maximum
+        guard proto.blocks.count + 1 <= limits.maximumBlocks else {
+            throw DeserializationLimitError.tooManyBlocks
+        }
+        switch proto.proof.content {
+        case .finalSignature:
+            guard limits.allowSealedTokens else {
+                throw DeserializationLimitError.sealedTokensNotAllowed
+            }
+        case .nextSecret:
+            guard limits.allowUnsealedTokens else {
+                throw DeserializationLimitError.unsealedTokensNotAllowed
+            }
+        case .none: break
+        }
         if proto.hasRootKeyID {
-            self.rootKeyID = RootKeyID(rawValue: proto.rootKeyID)
+            self.rootKeyID = RootKeyID(proto.rootKeyID)
         } else {
             self.rootKeyID = nil
         }
@@ -135,11 +165,17 @@ public struct Biscuit: Sendable, Hashable {
         self.authority = try Block.authority(
             proto: proto.authority,
             key: rootKey,
+            limits: limits,
             interner: &interner
         )
         var lastBlock = self.authority
         self.attenuations = try proto.blocks.map {
-            lastBlock = try Block.attenuation(proto: $0, lastBlock: lastBlock, interner: &interner)
+            lastBlock = try Block.attenuation(
+                proto: $0,
+                lastBlock: lastBlock,
+                limits: limits,
+                interner: &interner
+            )
             return lastBlock
         }
         self.proof = try Proof(proto: proto.proof, algorithm: lastBlock.nextKey.algorithm)
@@ -152,10 +188,15 @@ public struct Biscuit: Sendable, Hashable {
     /// - Parameters:
     ///   - base64URLEncoded: the base64url representation of the Biscuit
     ///   - rootKey: the key that is expected to have signed this Biscuit
+    ///   - limits: limits on the features and sizes this Biscuit may contain
     /// - Throws: Validation may throw a protobuf error or a `ValidationError` if
     /// base64URLEncoded or the underlying data is not in the proper format or signatures are not valid
-    public init<Key: PublicKey>(base64URLEncoded: String, rootKey: Key) throws {
-        try self.init(base64URLEncoded: base64URLEncoded, getRootKey: { _ in rootKey })
+    public init<Key: PublicKey>(
+        base64URLEncoded: String,
+        rootKey: Key,
+        limitedBy limits: DeserializationLimits = .allowEverything
+    ) throws {
+        try self.init(base64URLEncoded: base64URLEncoded, getRootKey: { _ in rootKey }, limitedBy: limits)
     }
 
     /// Deserializes a Biscuit from its base64url representation, using a RootKeyID in the Biscuit
@@ -165,11 +206,16 @@ public struct Biscuit: Sendable, Hashable {
     ///   - base64URLEncoded: the base64url representation of the Biscuit
     ///   - getRootKey: returns the key that is expected to have signed this Biscuit; if the
     ///   Biscuit contains a RootKeyID, that is passed as a parameter
+    ///   - limits: limits on the features and sizes this Biscuit may contain
     /// - Throws: Validation may throw a protobuf error or a `ValidationError` if
     /// base64url or the underlying data is not in the proper format or signatures are not valid
-    public init<Key: PublicKey>(base64URLEncoded: String, getRootKey: (RootKeyID?) -> Key?) throws {
+    public init<Key: PublicKey>(
+        base64URLEncoded: String,
+        getRootKey: (RootKeyID?) -> Key?,
+        limitedBy limits: DeserializationLimits = .allowEverything
+    ) throws {
         let data = try Biscuits.base64URLDecoded(base64URLEncoded)
-        try self.init(serializedData: data, getRootKey: getRootKey)
+        try self.init(serializedData: data, getRootKey: getRootKey, limitedBy: limits)
     }
 
     init(_ parent: Biscuit, _ attenuations: [Block], _ interner: InternmentTable, _ proof: Proof) {
@@ -230,6 +276,7 @@ public struct Biscuit: Sendable, Hashable {
         )
     }
 
+    #if DatalogParser
     /// Attenuate this Biscuit, producing a new Biscuit which has been attenuated to a smaller
     /// scope. This Biscuit remains unattenuated.
     ///
@@ -274,6 +321,7 @@ public struct Biscuit: Sendable, Hashable {
             algorithm: algorithm,
         )
     }
+    #endif
 
     /// Attenuate this Biscuit, producing a new Biscuit which has been attenuated to a smaller
     /// scope. This Biscuit remains unattenuated.
@@ -368,6 +416,7 @@ public struct Biscuit: Sendable, Hashable {
         return try self.authorize(using: authorizer)
     }
 
+    #if DatalogParser
     /// Authorize this Biscuit
     /// - Parameter datalog: the authorizer datalog used to validate this Biscuit, as a String
     /// - Parameter limitedBy: Limitations on the runtime for this query
@@ -382,6 +431,7 @@ public struct Biscuit: Sendable, Hashable {
     ) throws -> Authorization {
         try self.authorize(using: Authorizer(datalog, limitedBy: limitedBy))
     }
+    #endif
 
     /// Authorize this Biscuit
     /// - Parameter authorizer: the authorizer datalog used to validate this Biscuit
@@ -390,9 +440,10 @@ public struct Biscuit: Sendable, Hashable {
     /// `EvaluationError` if the biscuit or the authorizer cannot be evaluated
     @discardableResult
     public func authorize(using authorizer: Authorizer) throws -> Authorization {
-        let facts = try Resolution(biscuit: self, authorizer: authorizer)
-        try self.validateChecks(facts)
-        return try authorizer.validateChecksAndPolicies(facts)
+        var steps = StepCounter(remaining: authorizer.limits.maximumSteps)
+        let facts = try Resolution(biscuit: self, authorizer: authorizer, &steps)
+        try self.validateChecks(facts, &steps)
+        return try authorizer.validateChecksAndPolicies(facts, &steps)
     }
 
     /// Serialize this Biscuit to its data representation
@@ -436,8 +487,9 @@ public struct Biscuit: Sendable, Hashable {
             self.rawValue = UInt32(bitPattern: Int32(truncatingIfNeeded: value))
         }
 
-        init(rawValue: UInt32) {
-            self.rawValue = rawValue
+        /// Initialize a root key ID from a UInt32
+        public init(_ value: UInt32) {
+            self.rawValue = value
         }
 
         /// The integer value of this root key
@@ -467,8 +519,10 @@ public struct Biscuit: Sendable, Hashable {
         using check: Check,
         limitedBy: Authorizer.Limits = Authorizer.Limits.noLimits
     ) throws -> Bool {
-        let resolution = try Resolution(biscuit: self, authorizer: Authorizer(limits: limitedBy))
-        return try check.validate(resolution, [0], .authorizer)
+        let authorizer = Authorizer(limits: limitedBy)
+        var steps = StepCounter(remaining: authorizer.limits.maximumSteps)
+        let resolution = try Resolution(biscuit: self, authorizer: authorizer, &steps)
+        return try check.validate(resolution, [0], nil, &steps)
     }
 
     /// Query the biscuit to check if a certain statement holds true
@@ -490,6 +544,7 @@ public struct Biscuit: Sendable, Hashable {
         return try self.query(using: Check(kind: kind, trusting: scopes, predicates()), limitedBy: limitedBy)
     }
 
+    #if DatalogParser
     /// Query the biscuit to check if a certain statement holds true
     /// - Parameter datalog: The check to use to query the biscuit, as a String
     /// - Parameter limitedBy: Limitations on the runtime for this query
@@ -503,6 +558,7 @@ public struct Biscuit: Sendable, Hashable {
     ) throws -> Bool {
         try self.query(using: Check(datalog), limitedBy: limitedBy)
     }
+    #endif
 
     var lastBlock: Block {
         self.attenuations.last ?? self.authority
