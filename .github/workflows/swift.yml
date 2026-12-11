@@ -6,10 +6,14 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   check-format:
     name: Check source code formatting
-    runs-on: macos-latest
+    runs-on: macos-xl
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Check formatting
@@ -22,7 +26,8 @@ jobs:
             fi
   build-doc:
     name: Build documentation
-    runs-on: macos-latest
+    runs-on: macos-xl
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Build documentation
@@ -37,20 +42,23 @@ jobs:
     name: Build and test on ${{ matrix.os }}
     strategy:
       matrix:
-        # TODO re-enable ubuntu-latest
-        os: [macos-latest]
+        # TODO re-enable a Linux runner once one with a Swift toolchain exists
+        os: [macos-xl]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Build
-        run: swift build
+        run: swift build --build-system native
       - name: Run tests
-        run: swift test
+        run: swift test --build-system native
       - name: Run tests without default traits
-        run: swift test --disable-default-traits
+        run: swift test --build-system native --disable-default-traits
 
   licenses:
-    runs-on: ubuntu-latest
+    # Self-hosted Linux runners have no Swift toolchain; `swift package resolve` needs macOS.
+    runs-on: macos-xl
+    timeout-minutes: 20
     continue-on-error: true
     env:
       DASH_VERSION: 1.1.0
