@@ -20,6 +20,7 @@ public struct Predicate: Sendable, Hashable, CustomStringConvertible {
         self.terms = finalTerms
     }
 
+    #if DatalogParser
     /// Construct a predicate by parsing a String of Datalog
     /// - Parameters:
     ///   - datalog: the datalog that will be parsed
@@ -27,18 +28,30 @@ public struct Predicate: Sendable, Hashable, CustomStringConvertible {
     public init(_ datalog: String) throws {
         self = try Parser.predicate(using: datalog)
     }
+    #endif
 
     init(_ name: String, _ terms: [Term]) {
         self.name = name
         self.terms = terms
     }
 
-    init(proto: Biscuit_Format_Schema_Predicate, interner: InternmentTable) throws {
+    init(
+        proto: Biscuit_Format_Schema_Predicate,
+        interner: InternmentTable,
+        limits: Biscuit.DeserializationLimits.PerBlock
+    ) throws {
         guard proto.hasName else {
             throw Biscuit.ValidationError.missingPredicate
         }
-        self.name = try interner.lookupSymbol(proto.name)
-        self.terms = try proto.terms.map { try Term(proto: $0, interner: interner) }
+        guard proto.terms.count <= limits.maximumTermsPerPredicate else {
+            throw Biscuit.DeserializationLimitError.tooManyTerms
+        }
+        let name = try interner.lookupSymbol(proto.name)
+        guard name.utf8.count <= limits.maximumNameLength else {
+            throw Biscuit.DeserializationLimitError.nameTooLong
+        }
+        self.name = name
+        self.terms = try proto.terms.map { try Term(proto: $0, interner: interner, limits: limits) }
     }
 
     func intern(_ interner: inout InternmentTable, _ locals: inout [String]) -> Biscuit_Format_Schema_Predicate {

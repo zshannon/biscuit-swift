@@ -26,6 +26,7 @@ public struct Fact: Sendable, Hashable, CustomStringConvertible {
         self.values = finalTerms
     }
 
+    #if DatalogParser
     /// Construct a fact by parsing a String of Datalog
     /// - Parameters:
     ///   - datalog: the datalog that will be parsed
@@ -34,6 +35,7 @@ public struct Fact: Sendable, Hashable, CustomStringConvertible {
         let parser = try Parser.forFact(using: datalog)
         self = parser.facts[0]
     }
+    #endif
 
     init(name: String, values: [Value]) {
         self.name = name
@@ -45,12 +47,23 @@ public struct Fact: Sendable, Hashable, CustomStringConvertible {
         self.values = [index.value, revocationID.value]
     }
 
-    init(proto: Biscuit_Format_Schema_Predicate, interner: InternmentTable) throws {
+    init(
+        proto: Biscuit_Format_Schema_Predicate,
+        interner: InternmentTable,
+        limits: Biscuit.DeserializationLimits.PerBlock
+    ) throws {
         guard proto.hasName else {
             throw Biscuit.ValidationError.missingPredicate
         }
-        self.name = try interner.lookupSymbol(proto.name)
-        self.values = try proto.terms.map { try Value(proto: $0, interner: interner) }
+        guard proto.terms.count <= limits.maximumTermsPerPredicate else {
+            throw Biscuit.DeserializationLimitError.tooManyTerms
+        }
+        let name = try interner.lookupSymbol(proto.name)
+        guard name.utf8.count <= limits.maximumNameLength else {
+            throw Biscuit.DeserializationLimitError.nameTooLong
+        }
+        self.name = name
+        self.values = try proto.terms.map { try Value(proto: $0, interner: interner, limits: limits) }
     }
 
     func intern(_ interner: inout InternmentTable, _ locals: inout [String]) -> Biscuit_Format_Schema_Fact {

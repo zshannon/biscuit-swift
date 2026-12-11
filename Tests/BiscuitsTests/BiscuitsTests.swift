@@ -8,6 +8,7 @@ import XCTest
 @testable import Biscuits
 
 final class BiscuitsTests: XCTestCase {
+    #if DatalogParser
     func testDatalogBlockWithFact() throws {
         let block = try Biscuit.DatalogBlock("foo(1234);")
         XCTAssertEqual(block.context, nil)
@@ -260,6 +261,44 @@ final class BiscuitsTests: XCTestCase {
         try biscuit.authorize(using: "allow if true;")
     }
 
+    func testP384RoundTrip() throws {
+        let rootKey = P384.Signing.PrivateKey()
+        let thirdPartyKey = P384.Signing.PrivateKey()
+        let thirdPartyScope = Biscuit.ThirdPartyKey(key: thirdPartyKey.publicKey).description
+        XCTAssert(thirdPartyScope.hasPrefix("secp384r1/"))
+
+        var biscuit = try Biscuit(
+            authorityBlock: """
+                    right("read");
+                    check if group("admin") trusting \(thirdPartyScope);
+                """,
+            rootKey: rootKey,
+            algorithm: .secp384r1
+        )
+        biscuit = try biscuit.attenuated(
+            using: """
+                    group("admin");
+                    check if right("read");
+                """,
+            thirdPartyKey: thirdPartyKey,
+            algorithm: .secp384r1
+        )
+        biscuit = try biscuit.attenuated(using: "check if group(\"admin\") trusting \(thirdPartyScope);")
+
+        let parsed = try Biscuit(serializedData: biscuit.serializedData(), rootKey: rootKey.publicKey)
+        XCTAssertEqual(parsed.authority.nextKey.algorithm, .secp384r1)
+        try parsed.authorize(using: "allow if true;")
+
+        // Wrong root key of the same algorithm is rejected
+        XCTAssertThrowsError(
+            try Biscuit(serializedData: biscuit.serializedData(), rootKey: P384.Signing.PrivateKey().publicKey)
+        )
+        // A tampered signature is rejected
+        var proto = biscuit.proto
+        proto.authority.signature[proto.authority.signature.count - 1] ^= 1
+        XCTAssertThrowsError(try Biscuit(serializedData: proto.serializedData(), rootKey: rootKey.publicKey))
+    }
+
     func testVariablesOfDifferentTypes() throws {
         let rootKey = Curve25519.Signing.PrivateKey()
         let biscuit = try Biscuit(
@@ -305,6 +344,7 @@ final class BiscuitsTests: XCTestCase {
         } catch {}
         try attenuatedBiscuit.authorize(using: "group(2); allow if true;")
     }
+    #endif
 
     func testBase64URLEncoding() throws {
         // Generated with biscuit-cli by running:
@@ -339,5 +379,45 @@ final class BiscuitsTests: XCTestCase {
             try biscuit.authorize { Policy.alwaysAllow }
             XCTAssert(false)
         } catch {}
+    }
+
+    /// A "reject if" check with multiple queries should fail if *any* query matches,
+    /// not pass if any query fails to match.
+    func testRejectIfWithMultipleQueries() throws {
+        let rootPrivateKey = Curve25519.Signing.PrivateKey()
+        let queryA = Biscuit.Query([Predicate("a", true)], [], [])
+        let queryB = Biscuit.Query([Predicate("b", true)], [], [])
+        let reject = Check(.rejectIf, [queryA, queryB])
+        let biscuit = try Biscuit(rootKey: rootPrivateKey) { reject }
+
+        try biscuit.authorize { Policy.alwaysAllow }
+
+        XCTAssertThrowsError(
+            try biscuit.authorize {
+                Fact("a", true)
+                Fact("b", true)
+                Policy.alwaysAllow
+            }
+        ) { error in
+            XCTAssertEqual((error as? Biscuit.AuthorizationError)?.failedCheck, reject)
+        }
+
+        XCTAssertThrowsError(
+            try biscuit.authorize {
+                Fact("a", true)
+                Policy.alwaysAllow
+            }
+        ) { error in
+            XCTAssertEqual((error as? Biscuit.AuthorizationError)?.failedCheck, reject)
+        }
+
+        XCTAssertThrowsError(
+            try biscuit.authorize {
+                Fact("b", true)
+                Policy.alwaysAllow
+            }
+        ) { error in
+            XCTAssertEqual((error as? Biscuit.AuthorizationError)?.failedCheck, reject)
+        }
     }
 }

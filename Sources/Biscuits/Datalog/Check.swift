@@ -16,7 +16,8 @@ public struct Check: Sendable, Hashable, CustomStringConvertible {
     // to generate protobuf without a kind for those checks or signature verification will fail.
     let _kind: Kind?
 
-    /// The queries of this Check. For the check to pass, at least one must be true.
+    /// The queries of this Check. For a "check if" or "check all" check to pass, at least one must
+    /// be true; for a "reject if" check to pass, none may be true.
     public let queries: [Biscuit.Query]
 
     /// A variety of Check
@@ -40,6 +41,7 @@ public struct Check: Sendable, Hashable, CustomStringConvertible {
         }
     }
 
+    #if DatalogParser
     /// Construct a check by parsing a String of Datalog
     /// - Parameters:
     ///   - datalog: the datalog that will be parsed
@@ -48,6 +50,7 @@ public struct Check: Sendable, Hashable, CustomStringConvertible {
         let parser = try Parser.forQuery(using: datalog)
         self = parser.checks[0]
     }
+    #endif
 
     /// Construct a "check if" check
     ///
@@ -113,8 +116,11 @@ public struct Check: Sendable, Hashable, CustomStringConvertible {
         self.queries = queries
     }
 
-    init(proto: Biscuit_Format_Schema_Check, interner: InternmentTable) throws {
-        self.queries = try proto.queries.map { try Biscuit.Query(proto: $0, interner: interner) }
+    init(
+        proto: Biscuit_Format_Schema_Check,
+        interner: InternmentTable,
+        limits: Biscuit.DeserializationLimits.PerBlock
+    ) throws {
         if proto.hasKind {
             self._kind =
                 switch proto.kind {
@@ -124,6 +130,17 @@ public struct Check: Sendable, Hashable, CustomStringConvertible {
                 }
         } else {
             self._kind = nil
+        }
+        if let allowedKinds = limits.allowedCheckKinds {
+            guard allowedKinds.contains(self._kind ?? .checkIf) else {
+                throw Biscuit.DeserializationLimitError.checkKindNotAllowed
+            }
+        }
+        guard proto.queries.count <= limits.maximumQueriesPerCheck else {
+            throw Biscuit.DeserializationLimitError.tooManyQueries
+        }
+        self.queries = try proto.queries.map {
+            try Biscuit.Query(proto: $0, interner: interner, limits: limits)
         }
     }
 

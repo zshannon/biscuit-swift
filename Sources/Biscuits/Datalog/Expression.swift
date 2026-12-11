@@ -12,8 +12,15 @@ import Foundation
 public struct Expression: ExpressionConvertible, Sendable, Hashable, CustomStringConvertible {
     let ops: [Op]
 
-    init(proto: Biscuit_Format_Schema_Expression, interner: InternmentTable) throws {
-        self.ops = try proto.ops.map { try Op(proto: $0, interner: interner) }
+    init(
+        proto: Biscuit_Format_Schema_Expression,
+        interner: InternmentTable,
+        limits: Biscuit.DeserializationLimits.PerBlock
+    ) throws {
+        var remainingOps = limits.maximumOpsPerExpression
+        self.ops = try proto.ops.map {
+            try Op(proto: $0, interner: interner, limits: limits, remainingOps: &remainingOps)
+        }
     }
 
     init(term: Term) {
@@ -36,11 +43,13 @@ public struct Expression: ExpressionConvertible, Sendable, Hashable, CustomStrin
         self.ops = [.closure(lhs)] + rhs.ops + [.binary(op)]
     }
 
+    #if DatalogParser
     init(parse: Parser.Expression) {
         var ops: [Op] = []
         parseIntoOps(parse, &ops)
         self.ops = ops
     }
+    #endif
 
     /// A negation expression
     public var negated: Expression {
@@ -202,9 +211,10 @@ public struct Expression: ExpressionConvertible, Sendable, Hashable, CustomStrin
         Expression(op: .tryOr, lhs: Closure(body: self), rhs: rhs.expression)
     }
 
-    func evaluate(_ variables: [String: Value]) throws -> Bool {
+    func evaluate(_ variables: [String: Value], _ steps: inout StepCounter) throws -> Bool {
         var stack: [StackElement] = []
         for op in self.ops {
+            try steps.step()
             switch op {
             case .value(let term):
                 try stack.append(StackElement(term, variables))
@@ -220,7 +230,7 @@ public struct Expression: ExpressionConvertible, Sendable, Hashable, CustomStrin
                 guard let arg1 = stack.popLast() else {
                     throw Biscuit.EvaluationError.invalidBinaryOp
                 }
-                try stack.append(.value(op.evaluate(arg1, arg2, variables)))
+                try stack.append(.value(op.evaluate(arg1, arg2, variables, &steps)))
             case .closure(let closure):
                 stack.append(.closure(closure))
             }
@@ -257,13 +267,27 @@ enum Op: Sendable, Hashable {
     case binary(OpBinary)
     case closure(Closure)
 
-    init(proto: Biscuit_Format_Schema_Op, interner: InternmentTable) throws {
+    init(
+        proto: Biscuit_Format_Schema_Op,
+        interner: InternmentTable,
+        limits: Biscuit.DeserializationLimits.PerBlock,
+        remainingOps: inout Int
+    ) throws {
+        guard remainingOps > 0 else {
+            throw Biscuit.DeserializationLimitError.tooManyOps
+        }
+        remainingOps -= 1
         self =
             switch proto.content {
-            case .value(let term): try .value(Term(proto: term, interner: interner))
-            case .unary(let op_unary): try .unary(OpUnary(proto: op_unary, interner: interner))
-            case .binary(let op_binary): try .binary(OpBinary(proto: op_binary, interner: interner))
-            case .closure(let op_closure): try .closure(Closure(proto: op_closure, interner: interner))
+            case .value(let term): try .value(Term(proto: term, interner: interner, limits: limits))
+            case .unary(let op_unary): try .unary(OpUnary(proto: op_unary, interner: interner, limits: limits))
+            case .binary(let op_binary):
+                try .binary(OpBinary(proto: op_binary, interner: interner, limits: limits))
+            case .closure where !limits.allowClosures: throw Biscuit.DeserializationLimitError.closuresNotAllowed
+            case .closure(let op_closure):
+                try .closure(
+                    Closure(proto: op_closure, interner: interner, limits: limits, remainingOps: &remainingOps)
+                )
             case .none: throw Biscuit.ValidationError.missingOp
             }
     }
@@ -301,6 +325,7 @@ public protocol ExpressionConvertible {
     var expression: Expression { get }
 }
 
+#if DatalogParser
 func parseIntoOps(_ parse: Parser.Expression, _ ops: inout [Op]) {
     switch parse {
     case .term(let term): ops.append(.value(term))
@@ -314,6 +339,7 @@ func parseIntoOps(_ parse: Parser.Expression, _ ops: inout [Op]) {
         ops.append(.binary(op))
     }
 }
+#endif
 
 func printOps(_ ops: [Op], _ offset: inout Int, _ isLazy: Bool = false) -> String {
     offset -= 1
@@ -353,7 +379,7 @@ func printOps(_ ops: [Op], _ offset: inout Int, _ isLazy: Bool = false) -> Strin
         case .all: "\(e1).all(\(e2))"
         case .get: "\(e1).get(\(e2))"
         case .ffi(let name): "\(e1).extern::\(name)(\(e2))"
-        case .tryOr: "\(e1).tryOr(\(e2))"
+        case .tryOr: "\(e1).try_or(\(e2))"
         }
     case .unary(let op):
         let e = printOps(ops, &offset)
